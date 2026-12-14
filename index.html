@@ -1,188 +1,377 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="bn">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Level Devil Clone - Missile & Hidden Traps</title>
 <style>
-  body { margin:0; background:#111; display:flex; justify-content:center; align-items:center; height:100vh; font-family:monospace; }
-  canvas { border:2px solid #333; background:#1a1a2e; }
-  #ui { position:fixed; top:10px; left:10px; color:#eee; font-size:14px; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    background: #0d0d18;
+    color: #fff;
+    font-family: monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100dvh;
+    overflow: hidden;
+    user-select: none;
+  }
+  #topbar {
+    width: 100%;
+    max-width: 800px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    background: #16162a;
+    font-size: 15px;
+    border-bottom: 1px solid #333;
+  }
+  #topbar button {
+    background: #333355;
+    color: #fff;
+    border: none;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-family: monospace;
+    font-size: 13px;
+  }
+  #gameWrap {
+    width: 100%;
+    max-width: 800px;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #111122;
+    overflow: hidden;
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    max-height: 68dvh;
+    display: block;
+    background: #1a1a2e;
+  }
+  #controls {
+    width: 100%;
+    max-width: 800px;
+    display: flex;
+    justify-content: space-between;
+    padding: 12px 20px;
+    background: #16162a;
+    gap: 12px;
+  }
+  .ctrl-group {
+    display: flex;
+    gap: 12px;
+  }
+  .ctrl-btn {
+    width: 76px;
+    height: 76px;
+    border-radius: 16px;
+    background: #2c2c54;
+    border: 2px solid #555588;
+    color: #fff;
+    font-size: 28px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+  }
+  .ctrl-btn:active, .ctrl-btn.pressed {
+    background: #4a4a8a;
+    transform: scale(0.95);
+  }
+  #btnJump {
+    width: 120px;
+    font-size: 18px;
+    background: #2b4c3f;
+    border-color: #4fa37c;
+  }
 </style>
 </head>
 <body>
-<div id="ui">Level: <span id="level">1</span> | Deaths: <span id="deaths">0</span></div>
-<canvas id="game" width="800" height="500"></canvas>
+
+<div id="topbar">
+  <div>Level: <span id="level">1</span>/100 | Deaths: <span id="deaths">0</span></div>
+  <button id="btnReset">Reset Level</button>
+</div>
+
+<div id="gameWrap">
+  <canvas id="game" width="800" height="480"></canvas>
+</div>
+
+<div id="controls">
+  <div class="ctrl-group">
+    <div class="ctrl-btn" id="btnLeft">◀</div>
+    <div class="ctrl-btn" id="btnRight">▶</div>
+  </div>
+  <div class="ctrl-btn" id="btnJump">▲ JUMP</div>
+</div>
+
 <script>
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const W = canvas.width, H = canvas.height;
+const W = canvas.width;   // 800
+const H = canvas.height;  // 480
 
-// ========== 配置 ==========
-const TOTAL_LEVELS = 100;          // 总关卡数
-const TILE = 40;
-const GRAVITY = 0.8;
-const MOVE_SPEED = 5;
-const JUMP_FORCE = -14;
+const TOTAL_LEVELS = 100;
+const GRAVITY = 0.75;
+const MOVE_SPEED = 4.8;
+const JUMP_FORCE = -13.5;
+const GROUND_H = 50;
+const GROUND_Y = H - GROUND_H;
 
-// ========== 游戏状态 ==========
 let level = 1;
 let deaths = 0;
-let player = { x: 60, y: 0, w: 28, h: 28, vx:0, vy:0, onGround:false, alive:true };
-let missiles = [];      // 追踪导弹
-let traps = [];         // 隐藏陷阱
-let platforms = [];     // 平台
-let goal = { x: 0, y: 0, w: 40, h: 40 };
-let keys = {};
 let frame = 0;
 let gameOver = false;
 let levelComplete = false;
+let respawning = false;
 
-// ========== 输入 ==========
-document.addEventListener('keydown', e => { keys[e.key] = true; });
-document.addEventListener('keyup', e => { keys[e.key] = false; });
+let player = { x: 50, y: GROUND_Y - 28, w: 28, h: 28, vx: 0, vy: 0, onGround: true, alive: true };
+let platforms = [];
+let traps = [];
+let missiles = [];
+let goal = { x: W - 80, y: GROUND_Y - 40, w: 40, h: 40 };
+let keys = { left: false, right: false, jump: false };
 
-// ========== 关卡生成 ==========
+// ================= 输入控制 =================
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') keys.jump = true;
+});
+document.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') keys.jump = false;
+});
+
+function bindTouch(id, keyName) {
+  const el = document.getElementById(id);
+  const down = e => { e.preventDefault(); keys[keyName] = true; el.classList.add('pressed'); };
+  const up = e => { e.preventDefault(); keys[keyName] = false; el.classList.remove('pressed'); };
+  el.addEventListener('touchstart', down, { passive: false });
+  el.addEventListener('touchend', up, { passive: false });
+  el.addEventListener('touchcancel', up, { passive: false });
+  el.addEventListener('mousedown', down);
+  el.addEventListener('mouseup', up);
+  el.addEventListener('mouseleave', up);
+}
+bindTouch('btnLeft', 'left');
+bindTouch('btnRight', 'right');
+bindTouch('btnJump', 'jump');
+
+document.getElementById('btnReset').addEventListener('click', () => {
+  generateLevel(level);
+});
+
+// ================= 关卡生成 =================
 function generateLevel(n) {
+  respawning = false;
+  gameOver = false;
+  levelComplete = false;
   platforms = [];
-  missiles = [];
   traps = [];
-  player.x = 60; player.y = 300; player.vx = 0; player.vy = 0; player.alive = true;
-  gameOver = false; levelComplete = false;
+  missiles = [];
 
-  // 地面（可能隐藏塌陷）
-  const groundY = H - 60;
-  platforms.push({ x:0, y:groundY, w:W, h:60, type:'ground' });
+  // 玩家出生在地面上（不会掉下去）
+  player.x = 50;
+  player.y = GROUND_Y - player.h;
+  player.vx = 0;
+  player.vy = 0;
+  player.onGround = true;
+  player.alive = true;
 
-  // 根据关卡数增加难度
-  const difficulty = Math.min(n / 20, 3); // 1~3
+  // 地面
+  platforms.push({ x: 0, y: GROUND_Y, w: W, h: GROUND_H, type: 'ground' });
 
-  // 随机放置一些悬浮平台
-  for (let i = 0; i < 3 + Math.floor(difficulty); i++) {
-    const px = 150 + Math.random() * (W - 300);
-    const py = 100 + Math.random() * (H - 250);
-    platforms.push({ x:px, y:py, w:80 + Math.random()*60, h:20, type:'platform' });
+  // 难度系数 1 ~ 4
+  const diff = Math.min(1 + (n - 1) / 18, 4);
+
+  // 随机平台
+  const platCount = 3 + Math.floor(diff);
+  for (let i = 0; i < platCount; i++) {
+    const pw = 70 + Math.random() * 60;
+    const px = 130 + Math.random() * (W - 260 - pw);
+    const py = 90 + Math.random() * (GROUND_Y - 190);
+    platforms.push({ x: px, y: py, w: pw, h: 18, type: 'platform' });
   }
 
-  // 隐藏陷阱：地面上的“假地板”，玩家踩上去后触发导弹或尖刺
-  const trapCount = 2 + Math.floor(difficulty);
+  // 终点门（第 1 关放容易到达的位置，后面随机偏移）
+  goal.x = W - 85;
+  goal.y = GROUND_Y - goal.h;
+
+  // 隐藏陷阱（假地板/暗雷）
+  const trapCount = 2 + Math.floor(diff * 0.8);
+  const usedX = [];
   for (let i = 0; i < trapCount; i++) {
-    const tx = 150 + Math.random() * (W - 300);
+    let tx;
+    let tries = 0;
+    do {
+      tx = 180 + Math.random() * (W - 320);
+      tries++;
+    } while (tries < 10 && usedX.some(u => Math.abs(u - tx) < 80));
+    usedX.push(tx);
+
     traps.push({
-      x: tx, y: groundY - 4, w: 60, h: 8,
+      x: tx,
+      y: GROUND_Y - 6,
+      w: 54,
+      h: 10,
       triggered: false,
-      type: Math.random() > 0.5 ? 'missile' : 'spike'
+      type: Math.random() < 0.65 ? 'missile' : 'spike',
+      anim: 0
     });
   }
 
-  // 目标（假门，可能逃跑——但这里简化：到达即过关）
-  goal.x = W - 100;
-  goal.y = groundY - 40;
-  goal.w = 40; goal.h = 40;
+  // 终点前的经典隐藏陷阱（Level Devil 风格）
+  if (n >= 2) {
+    traps.push({
+      x: goal.x - 70,
+      y: GROUND_Y - 6,
+      w: 50,
+      h: 10,
+      triggered: false,
+      type: 'spike',
+      anim: 0
+    });
+  }
 
-  // 初始导弹：从上方或侧面追踪玩家
-  const missileCount = 1 + Math.floor(difficulty);
-  for (let i = 0; i < missileCount; i++) {
+  // 初始追踪导弹（带延迟，给玩家反应时间）
+  const initMissiles = Math.min(1 + Math.floor(diff * 0.6), 3);
+  for (let i = 0; i < initMissiles; i++) {
     missiles.push({
-      x: Math.random() * W, y: -50 - i*80,
-      vx: 0, vy: 0, speed: 2.5 + difficulty * 0.5,
-      exploded: false, lifetime: 0
+      x: 150 + i * 200,
+      y: -40 - i * 60,
+      vx: 0,
+      vy: 0,
+      speed: 1.9 + diff * 0.3,
+      exploded: false,
+      lifetime: 0,
+      delay: 110 + i * 70 // 2~3 秒后发射
     });
   }
 }
 
-// ========== 玩家更新 ==========
+// ================= 更新逻辑 =================
 function updatePlayer() {
-  if (!player.alive || gameOver || levelComplete) return;
+  if (!player.alive || levelComplete || gameOver) return;
 
-  // 水平移动
-  if (keys['ArrowLeft'] || keys['a']) player.vx = -MOVE_SPEED;
-  else if (keys['ArrowRight'] || keys['d']) player.vx = MOVE_SPEED;
-  else player.vx *= 0.8;
+  // 左右移动
+  if (keys.left) player.vx = -MOVE_SPEED;
+  else if (keys.right) player.vx = MOVE_SPEED;
+  else player.vx *= 0.75;
 
   // 跳跃
-  if ((keys['ArrowUp'] || keys['w'] || keys[' ']) && player.onGround) {
+  if (keys.jump && player.onGround) {
     player.vy = JUMP_FORCE;
     player.onGround = false;
   }
 
   // 重力
   player.vy += GRAVITY;
-  if (player.vy > 20) player.vy = 20;
+  if (player.vy > 18) player.vy = 18;
 
-  // 移动 X
+  // X 轴移动与边界
   player.x += player.vx;
   if (player.x < 0) player.x = 0;
   if (player.x + player.w > W) player.x = W - player.w;
 
-  // 移动 Y + 平台碰撞
+  // Y 轴移动与碰撞
   player.y += player.vy;
   player.onGround = false;
 
   for (const p of platforms) {
     if (p.type === 'ground') {
-      if (player.y + player.h > p.y && player.vy >= 0) {
+      if (player.y + player.h >= p.y && player.vy >= 0) {
         player.y = p.y - player.h;
         player.vy = 0;
         player.onGround = true;
       }
     } else {
-      // 简单 AABB 碰撞（只处理从上方落下）
-      if (player.vy >= 0 &&
-          player.x + player.w > p.x && player.x < p.x + p.w &&
-          player.y + player.h > p.y && player.y + player.h < p.y + p.h + 10) {
+      // 只从上方踩到平台
+      if (
+        player.vy >= 0 &&
+        player.x + player.w > p.x + 4 &&
+        player.x < p.x + p.w - 4 &&
+        player.y + player.h >= p.y &&
+        player.y + player.h <= p.y + p.h + 12
+      ) {
         player.y = p.y - player.h;
         player.vy = 0;
         player.onGround = true;
       }
     }
   }
-
-  // 掉出屏幕死亡
-  if (player.y > H + 50) killPlayer();
 }
 
-// ========== 陷阱检测 ==========
 function updateTraps() {
   for (const trap of traps) {
-    if (trap.triggered) continue;
+    if (trap.triggered) {
+      trap.anim++;
+      continue;
+    }
     // 玩家踩到陷阱区域
-    if (player.x + player.w > trap.x && player.x < trap.x + trap.w &&
-        player.y + player.h > trap.y && player.y < trap.y + trap.h + 10) {
+    if (
+      player.alive &&
+      player.x + player.w > trap.x &&
+      player.x < trap.x + trap.w &&
+      player.y + player.h >= trap.y - 6 &&
+      player.y < trap.y + trap.h + 6
+    ) {
       trap.triggered = true;
+      trap.anim = 1;
+
       if (trap.type === 'missile') {
-        // 从陷阱位置发射一颗追踪导弹
+        // 从陷阱处发射一枚追踪导弹
         missiles.push({
-          x: trap.x + trap.w/2, y: trap.y - 10,
-          vx: 0, vy: 0, speed: 3.5,
-          exploded: false, lifetime: 0
+          x: trap.x + trap.w / 2,
+          y: trap.y - 12,
+          vx: 0,
+          vy: -1,
+          speed: 3.0,
+          exploded: false,
+          lifetime: 0,
+          delay: 0
         });
       } else {
-        // 尖刺：直接杀死
+        // 尖刺直接致死
         killPlayer();
       }
     }
   }
 }
 
-// ========== 导弹更新（追踪玩家） ==========
 function updateMissiles() {
   for (let i = missiles.length - 1; i >= 0; i--) {
     const m = missiles[i];
+
     if (m.exploded) {
       m.lifetime++;
-      if (m.lifetime > 20) missiles.splice(i, 1);
+      if (m.lifetime > 22) missiles.splice(i, 1);
       continue;
     }
 
-    // 追踪方向
-    const dx = (player.x + player.w/2) - m.x;
-    const dy = (player.y + player.h/2) - m.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    m.vx += (dx / dist) * 0.15;
-    m.vy += (dy / dist) * 0.15;
+    // 发射前延迟
+    if (m.delay > 0) {
+      m.delay--;
+      continue;
+    }
 
-    // 限制速度
+    // 追踪玩家
+    const dx = (player.x + player.w / 2) - m.x;
+    const dy = (player.y + player.h / 2) - m.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    m.vx += (dx / dist) * 0.14;
+    m.vy += (dy / dist) * 0.14;
+
     const sp = Math.hypot(m.vx, m.vy);
     if (sp > m.speed) {
       m.vx = (m.vx / sp) * m.speed;
@@ -192,16 +381,18 @@ function updateMissiles() {
     m.x += m.vx;
     m.y += m.vy;
 
-    // 碰撞玩家 → 爆炸
-    if (player.alive &&
-        m.x > player.x - 10 && m.x < player.x + player.w + 10 &&
-        m.y > player.y - 10 && m.y < player.y + player.h + 10) {
+    // 击中玩家 → 爆炸并死亡
+    if (
+      player.alive &&
+      m.x + 8 > player.x && m.x - 8 < player.x + player.w &&
+      m.y + 8 > player.y && m.y - 8 < player.y + player.h
+    ) {
       m.exploded = true;
       m.lifetime = 0;
       killPlayer();
     }
 
-    // 碰撞平台 → 爆炸
+    // 击中平台 → 爆炸
     for (const p of platforms) {
       if (m.x > p.x && m.x < p.x + p.w && m.y > p.y && m.y < p.y + p.h) {
         m.exploded = true;
@@ -212,129 +403,162 @@ function updateMissiles() {
   }
 }
 
-// ========== 玩家死亡 ==========
 function killPlayer() {
-  if (!player.alive) return;
+  if (!player.alive || respawning) return;
   player.alive = false;
+  respawning = true;
   deaths++;
   document.getElementById('deaths').textContent = deaths;
+
   setTimeout(() => {
-    generateLevel(level);
-  }, 600);
+    if (!levelComplete) {
+      generateLevel(level);
+    }
+  }, 650);
 }
 
-// ========== 过关检测 ==========
 function checkGoal() {
   if (levelComplete || !player.alive) return;
-  if (player.x + player.w > goal.x && player.x < goal.x + goal.w &&
-      player.y + player.h > goal.y && player.y < goal.y + goal.h) {
+  if (
+    player.x + player.w > goal.x &&
+    player.x < goal.x + goal.w &&
+    player.y + player.h > goal.y &&
+    player.y < goal.y + goal.h
+  ) {
     levelComplete = true;
     if (level < TOTAL_LEVELS) {
       setTimeout(() => {
         level++;
         document.getElementById('level').textContent = level;
         generateLevel(level);
-      }, 500);
+      }, 550);
     } else {
       gameOver = true;
     }
   }
 }
 
-// ========== 绘制 ==========
+// ================= 绘制 =================
 function draw() {
   ctx.clearRect(0, 0, W, H);
 
   // 背景网格
-  ctx.strokeStyle = '#222';
-  for (let x = 0; x < W; x += TILE) {
+  ctx.strokeStyle = '#20203a';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) {
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
   }
-  for (let y = 0; y < H; y += TILE) {
+  for (let y = 0; y < H; y += 40) {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
 
   // 平台
   for (const p of platforms) {
-    ctx.fillStyle = p.type === 'ground' ? '#3a3a5a' : '#4a4a6a';
+    ctx.fillStyle = p.type === 'ground' ? '#38385c' : '#4c4c78';
     ctx.fillRect(p.x, p.y, p.w, p.h);
-    ctx.strokeStyle = '#666'; ctx.strokeRect(p.x, p.y, p.w, p.h);
+    ctx.strokeStyle = '#7777aa';
+    ctx.strokeRect(p.x, p.y, p.w, p.h);
   }
 
-  // 陷阱（未触发时几乎不可见，触发后显示）
+  // 隐藏陷阱
   for (const trap of traps) {
-    if (trap.triggered) {
-      ctx.fillStyle = trap.type === 'missile' ? '#ff6600' : '#ff0000';
+    if (!trap.triggered) {
+      // 隐藏状态：非常淡的暗红提示
+      const pulse = 0.08 + Math.abs(Math.sin(frame * 0.06)) * 0.08;
+      ctx.fillStyle = `rgba(255, 60, 60, ${pulse})`;
       ctx.fillRect(trap.x, trap.y, trap.w, trap.h);
+    } else if (trap.type === 'spike') {
+      // 弹出的尖刺
+      const hSpike = Math.min(trap.anim * 4, 24);
+      ctx.fillStyle = '#ff3333';
+      const count = 3;
+      const step = trap.w / count;
+      for (let i = 0; i < count; i++) {
+        ctx.beginPath();
+        ctx.moveTo(trap.x + i * step, trap.y + 4);
+        ctx.lineTo(trap.x + i * step + step / 2, trap.y - hSpike);
+        ctx.lineTo(trap.x + (i + 1) * step, trap.y + 4);
+        ctx.closePath();
+        ctx.fill();
+      }
     } else {
-      // 隐藏：非常淡的提示
-      ctx.fillStyle = 'rgba(255,100,100,0.08)';
+      // 导弹陷阱触发口
+      ctx.fillStyle = '#ff8800';
       ctx.fillRect(trap.x, trap.y, trap.w, trap.h);
     }
   }
 
-  // 目标
-  ctx.fillStyle = levelComplete ? '#00ff88' : '#ffcc00';
+  // 终点门
+  ctx.fillStyle = levelComplete ? '#00ff88' : '#ffd633';
   ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
-  ctx.fillStyle = '#000';
-  ctx.font = '12px monospace';
-  ctx.fillText('GOAL', goal.x + 4, goal.y + 24);
+  ctx.fillStyle = '#111';
+  ctx.font = 'bold 12px monospace';
+  ctx.fillText('GOAL', goal.x + 4, goal.y + 25);
 
   // 导弹
   for (const m of missiles) {
+    if (m.delay > 0) continue; // 等待发射时不画或只画提示
     if (m.exploded) {
-      // 爆炸效果
-      const r = 10 + m.lifetime * 2;
+      const r = 8 + m.lifetime * 2.5;
       ctx.beginPath();
       ctx.arc(m.x, m.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, ${150 - m.lifetime*5}, 0, ${1 - m.lifetime/20})`;
+      ctx.fillStyle = `rgba(255, ${Math.max(0, 170 - m.lifetime * 7)}, 0, ${Math.max(0, 1 - m.lifetime / 22)})`;
       ctx.fill();
     } else {
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, 7, 0, Math.PI * 2);
-      ctx.fillStyle = '#ff4444';
-      ctx.fill();
       // 尾焰
       ctx.beginPath();
-      ctx.arc(m.x - m.vx*2, m.y - m.vy*2, 4, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffaa00';
+      ctx.arc(m.x - m.vx * 2.2, m.y - m.vy * 2.2, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff9900';
       ctx.fill();
+      // 弹体
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff2a2a';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     }
   }
 
   // 玩家
   if (player.alive) {
-    ctx.fillStyle = '#00ccff';
+    ctx.fillStyle = '#00d4ff';
     ctx.fillRect(player.x, player.y, player.w, player.h);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(player.x, player.y, player.w, player.h);
     // 眼睛
     ctx.fillStyle = '#fff';
-    ctx.fillRect(player.x + 6, player.y + 8, 6, 6);
-    ctx.fillRect(player.x + 16, player.y + 8, 6, 6);
+    ctx.fillRect(player.x + 6, player.y + 7, 6, 6);
+    ctx.fillRect(player.x + 16, player.y + 7, 6, 6);
     ctx.fillStyle = '#000';
-    ctx.fillRect(player.x + 8, player.y + 10, 3, 3);
-    ctx.fillRect(player.x + 18, player.y + 10, 3, 3);
+    ctx.fillRect(player.x + 8, player.y + 9, 3, 3);
+    ctx.fillRect(player.x + 18, player.y + 9, 3, 3);
   } else {
     // 死亡闪烁
-    if (frame % 10 < 5) {
-      ctx.fillStyle = '#ff0000';
+    if (frame % 8 < 4) {
+      ctx.fillStyle = '#ff2222';
       ctx.fillRect(player.x, player.y, player.w, player.h);
     }
   }
 
-  // 过关提示
-  if (levelComplete && level === TOTAL_LEVELS) {
+  // 全部通关画面
+  if (gameOver) {
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#00ff88';
+    ctx.font = 'bold 34px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('ALL 100 LEVELS CLEARED!', W / 2, H / 2 - 15);
     ctx.fillStyle = '#fff';
-    ctx.font = '30px monospace';
-    ctx.fillText('ALL LEVELS CLEARED!', 220, 200);
+    ctx.font = '18px monospace';
+    ctx.fillText(`Total Deaths: ${deaths}`, W / 2, H / 2 + 30);
+    ctx.textAlign = 'left';
   }
-
-  // 关卡信息
-  ctx.fillStyle = '#fff';
-  ctx.font = '16px monospace';
-  ctx.fillText(`Level ${level}/${TOTAL_LEVELS}  Missiles:${missiles.filter(m=>!m.exploded).length}`, 10, 30);
 }
 
-// ========== 主循环 ==========
+// ================= 主循环 =================
 function loop() {
   frame++;
   if (!gameOver) {
@@ -347,7 +571,6 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
-// ========== 启动 ==========
 generateLevel(level);
 loop();
 </script>
