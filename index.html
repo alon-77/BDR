@@ -7,16 +7,17 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #111; touch-action: none; font-family: sans-serif; }
-    #game-container { position: relative; width: 100vw; height: 100vh; display: flex; flex-direction: column; }
-    #gameCanvas { flex: 1; width: 100%; height: 100%; background: #1a1a2e; display: block; }
-    #ui { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; color: #fff; pointer-events: none; z-index: 10; }
+    #game-container { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+    #gameCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #1a1a2e; display: block; }
+    #ui { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; color: #fff; pointer-events: none; z-index: 20; }
     #level-display { font-size: 18px; font-weight: bold; text-shadow: 1px 1px 2px #000; }
-    #restartBtn { pointer-events: auto; background: #e94560; color: white; border: none; padding: 8px 14px; border-radius: 6px; font-weight: bold; }
-    #message { position: absolute; top: 35%; left: 50%; transform: translate(-50%, -50%); font-size: 22px; color: #ffcc00; font-weight: bold; text-shadow: 2px 2px 4px #000; text-align: center; pointer-events: none; z-index: 10; white-space: nowrap; }
-    #controls { position: absolute; bottom: 10px; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 20px; pointer-events: none; z-index: 10; }
-    #controls button { pointer-events: auto; width: 76px; height: 76px; border-radius: 50%; border: none; background: rgba(15, 52, 96, 0.85); color: #fff; font-size: 28px; font-weight: bold; box-shadow: 0 4px 0 #061a33; touch-action: none; }
-    #controls button:active { transform: translateY(4px); box-shadow: none; }
-    #jumpBtn { background: rgba(233, 69, 96, 0.9); box-shadow: 0 4px 0 #8a2135; }
+    #restartBtn { pointer-events: auto; background: #e94560; color: white; border: none; padding: 8px 14px; border-radius: 6px; font-weight: bold; font-size: 14px; }
+    #message { position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%); font-size: 22px; color: #ffcc00; font-weight: bold; text-shadow: 2px 2px 4px #000; text-align: center; pointer-events: none; z-index: 20; white-space: nowrap; }
+    #controls { position: absolute; bottom: 20px; left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 20px; z-index: 30; pointer-events: none; }
+    .left-right { display: flex; gap: 14px; }
+    #controls button { pointer-events: auto; width: 74px; height: 74px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); background: rgba(15, 52, 96, 0.85); color: #fff; font-size: 28px; font-weight: bold; box-shadow: 0 4px 10px rgba(0,0,0,0.5); touch-action: none; }
+    #controls button:active { transform: scale(0.92); background: #0f3460; }
+    #jumpBtn { background: rgba(233, 69, 96, 0.92); }
   </style>
 </head>
 <body>
@@ -28,7 +29,7 @@
     </div>
     <div id="message"></div>
     <div id="controls">
-      <div style="display:flex; gap:12px;">
+      <div class="left-right">
         <button id="leftBtn">◀</button>
         <button id="rightBtn">▶</button>
       </div>
@@ -42,24 +43,28 @@
     const levelDisplay = document.getElementById('level-display');
     const messageEl = document.getElementById('message');
 
-    let W = 360, H = 600;
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+
     function resize() {
-      W = canvas.width = canvas.clientWidth || window.innerWidth;
-      H = canvas.height = canvas.clientHeight || (window.innerHeight - 120);
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
       levelDisplay.textContent = 'লেভেল ' + (currentLevel + 1);
     }
     window.addEventListener('resize', resize);
 
-    // ---------- ইনপুট ----------
+    // ---------- টাচ ও কীবোর্ড ইনপুট ----------
     const keys = { left: false, right: false, jump: false };
     function bindBtn(id, key) {
       const btn = document.getElementById(id);
-      btn.addEventListener('touchstart', e => { e.preventDefault(); keys[key] = true; }, { passive: false });
-      btn.addEventListener('touchend', e => { e.preventDefault(); keys[key] = false; }, { passive: false });
-      btn.addEventListener('touchcancel', e => { e.preventDefault(); keys[key] = false; });
-      btn.addEventListener('mousedown', () => keys[key] = true);
-      btn.addEventListener('mouseup', () => keys[key] = false);
-      btn.addEventListener('mouseleave', () => keys[key] = false);
+      const on = e => { e.preventDefault(); keys[key] = true; };
+      const off = e => { e.preventDefault(); keys[key] = false; };
+      btn.addEventListener('touchstart', on, { passive: false });
+      btn.addEventListener('touchend', off, { passive: false });
+      btn.addEventListener('touchcancel', off, { passive: false });
+      btn.addEventListener('mousedown', on);
+      btn.addEventListener('mouseup', off);
+      btn.addEventListener('mouseleave', off);
     }
     bindBtn('leftBtn', 'left');
     bindBtn('rightBtn', 'right');
@@ -76,70 +81,89 @@
       if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'w') keys.jump = false;
     });
 
-    // ---------- গেম ভেরিয়েবল ----------
-    const player = { x: 50, y: 0, w: 26, h: 26, vx: 0, vy: 0, speed: 3.8, jumpPower: -10.5, grounded: false, alive: true };
+    // ---------- প্লেয়ার ও গেম স্টেট ----------
+    const player = {
+      x: 40, y: 0, w: 26, h: 26,
+      vx: 0, vy: 0,
+      speed: 4,
+      jumpPower: -11,
+      grounded: false,
+      alive: true
+    };
+
     let currentLevel = 0;
     let missiles = [];
     let platforms = [];
     let traps = [];
-    let goal = { x: 0, y: 0, w: 42, h: 64 };
-    let gravity = 0.55;
+    let goal = { x: 0, y: 0, w: 44, h: 64 };
+    const gravity = 0.55;
     let frame = 0;
 
-    // ---------- কঠিন ট্রলি লেভেল ----------
+    // ---------- কঠিন ও প্রতারণামূলক লেভেল ----------
     function loadLevel(idx) {
-      player.x = 40; player.y = H - 150; player.vx = 0; player.vy = 0; player.alive = true; player.grounded = false;
+      player.vx = 0; player.vy = 0; player.alive = true; player.grounded = true;
       missiles = []; platforms = []; traps = [];
       messageEl.textContent = '';
       frame = 0;
 
+      const floorY = H - 60;
+
       if (idx === 0) {
-        // লেভেল ১: দেখতে সহজ, কিন্তু মাঝপথে মিসাইল
+        // লেভেল ১: শুরুতে নিরাপদ, ডানে গেলে মিসাইল ছুটে আসবে
+        player.x = 40;
+        player.y = floorY - player.h;
+
         platforms = [
-          { x: 0, y: H - 60, w: W * 0.55, h: 60 },
-          { x: W * 0.7, y: H - 160, w: W * 0.3, h: 20 }
+          { x: 0, y: floorY, w: W * 0.58, h: 60 },
+          { x: W * 0.72, y: floorY - 110, w: W * 0.28, h: 18 }
         ];
-        goal = { x: W - 70, y: H - 220, w: 42, h: 60 };
+        goal = { x: W * 0.72 + (W * 0.28 - 44) / 2, y: floorY - 110 - 64, w: 44, h: 64 };
         traps = [
-          { x: W * 0.35, y: 60, triggerX: W * 0.15, fired: false },
-          { x: W * 0.8, y: 40, triggerX: W * 0.5, fired: false }
+          { x: W * 0.4, y: 50, triggerX: W * 0.22, fired: false },
+          { x: W * 0.85, y: 50, triggerX: W * 0.5, fired: false }
         ];
       } else if (idx === 1) {
-        // লেভেল ২: মেঝে ধসে যায় + দুদিক থেকে মিসাইল
+        // লেভেল ২: মাঝের মেঝে ধসে পড়বে + দুদিক থেকে মিসাইল
+        player.x = 30;
+        player.y = floorY - player.h;
+
         platforms = [
-          { x: 0, y: H - 60, w: W * 0.35, h: 60, falling: true, triggered: false },
-          { x: W * 0.45, y: H - 60, w: W * 0.55, h: 60 },
-          { x: W * 0.42, y: H - 210, w: 85, h: 18 }
+          { x: 0, y: floorY, w: W * 0.35, h: 60, falling: true, triggered: false },
+          { x: W * 0.45, y: floorY, w: W * 0.55, h: 60 },
+          { x: W * 0.42, y: floorY - 150, w: 85, h: 18 }
         ];
-        goal = { x: W - 70, y: H - 130, w: 42, h: 60 };
+        goal = { x: W - 70, y: floorY - 64, w: 44, h: 64 };
         traps = [
-          { x: 40, y: 60, triggerX: 70, fired: false },
-          { x: W - 40, y: 60, triggerX: W * 0.4, fired: false },
+          { x: 40, y: 60, triggerX: 80, fired: false },
+          { x: W - 40, y: 60, triggerX: W * 0.38, fired: false },
           { x: W * 0.5, y: 30, triggerX: W * 0.25, fired: false }
         ];
       } else {
         // লেভেল ৩: চূড়ান্ত ফাঁদ
+        player.x = 30;
+        player.y = floorY - player.h;
+
         platforms = [
-          { x: 0, y: H - 60, w: W * 0.28, h: 60 },
-          { x: W * 0.38, y: H - 180, w: 75, h: 18 },
-          { x: W * 0.6, y: H - 60, w: W * 0.4, h: 60, falling: true, triggered: false },
-          { x: W * 0.78, y: H - 260, w: 65, h: 18 }
+          { x: 0, y: floorY, w: W * 0.3, h: 60 },
+          { x: W * 0.36, y: floorY - 130, w: 78, h: 18 },
+          { x: W * 0.55, y: floorY, w: W * 0.45, h: 60, falling: true, triggered: false },
+          { x: W * 0.76, y: floorY - 220, w: 68, h: 18 }
         ];
-        goal = { x: W - 55, y: H - 120, w: 42, h: 60 };
+        goal = { x: W - 60, y: floorY - 64, w: 44, h: 64 };
         traps = [
           { x: 50, y: 50, triggerX: 60, fired: false },
-          { x: W - 50, y: 50, triggerX: W * 0.35, fired: false },
+          { x: W - 50, y: 50, triggerX: W * 0.32, fired: false },
           { x: W * 0.5, y: 30, triggerX: W * 0.2, fired: false },
-          { x: W * 0.2, y: H - 300, triggerX: W * 0.55, fired: false }
+          { x: W * 0.2, y: H * 0.3, triggerX: W * 0.52, fired: false }
         ];
       }
     }
 
-    // ---------- ফলোয়িং মিসাইল ----------
+    // ---------- অনুসরণকারী মিসাইল ----------
     class HomingMissile {
       constructor(x, y) {
         this.x = x; this.y = y;
-        this.speed = 3.4;
+        this.speed = 3.5;
         this.turnSpeed = 0.075;
         this.angle = Math.PI / 2;
         this.radius = 8;
@@ -194,7 +218,7 @@
       }
     }
 
-    // ---------- আপডেট ----------
+    // ---------- গেম আপডেট ----------
     function update() {
       frame++;
       for (let m of missiles) m.update();
@@ -222,7 +246,7 @@
       for (let p of platforms) {
         if (player.x + player.w > p.x && player.x < p.x + p.w &&
             player.y + player.h > p.y && player.y < p.y + p.h) {
-          if (player.vy >= 0 && player.y + player.h - player.vy <= p.y + 8) {
+          if (player.vy >= 0 && player.y + player.h - player.vy <= p.y + 10) {
             player.y = p.y - player.h;
             player.vy = 0;
             player.grounded = true;
@@ -270,7 +294,6 @@
       ctx.fillStyle = '#1a1a2e';
       ctx.fillRect(0, 0, W, H);
 
-      // ব্যাকগ্রাউন্ড গ্রিড
       ctx.strokeStyle = 'rgba(255,255,255,0.03)';
       for (let i = 0; i < W; i += 40) {
         ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, H); ctx.stroke();
@@ -284,13 +307,12 @@
         ctx.strokeRect(p.x, p.y, p.w, p.h);
       }
 
-      // গোল
       ctx.fillStyle = '#2ecc71';
       ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('GOAL', goal.x + goal.w / 2, goal.y + goal.h / 2);
+      ctx.fillText('GOAL', goal.x + goal.w / 2, goal.y + goal.h / 2 + 4);
 
       for (let m of missiles) m.draw();
 
@@ -319,7 +341,6 @@
       levelDisplay.textContent = 'লেভেল ' + (currentLevel + 1);
     });
 
-    // শুরু
     resize();
     loadLevel(currentLevel);
     loop();
