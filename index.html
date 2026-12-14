@@ -4,22 +4,325 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>BDR - Missile Devil</title>
-  <link rel="stylesheet" href="style.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; touch-action: none; font-family: sans-serif; }
+    #game-container { position: relative; width: 100vw; height: 100vh; display: flex; flex-direction: column; }
+    #gameCanvas { flex: 1; width: 100%; height: 100%; background: #1a1a2e; display: block; }
+    #ui { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; color: #fff; pointer-events: none; z-index: 10; }
+    #level-display { font-size: 18px; font-weight: bold; text-shadow: 1px 1px 2px #000; }
+    #restartBtn { pointer-events: auto; background: #e94560; color: white; border: none; padding: 8px 14px; border-radius: 6px; font-weight: bold; }
+    #message { position: absolute; top: 35%; left: 50%; transform: translate(-50%, -50%); font-size: 22px; color: #ffcc00; font-weight: bold; text-shadow: 2px 2px 4px #000; text-align: center; pointer-events: none; z-index: 10; white-space: nowrap; }
+    #controls { position: absolute; bottom: 10px; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 20px; pointer-events: none; z-index: 10; }
+    #controls button { pointer-events: auto; width: 76px; height: 76px; border-radius: 50%; border: none; background: rgba(15, 52, 96, 0.85); color: #fff; font-size: 28px; font-weight: bold; box-shadow: 0 4px 0 #061a33; touch-action: none; }
+    #controls button:active { transform: translateY(4px); box-shadow: none; }
+    #jumpBtn { background: rgba(233, 69, 96, 0.9); box-shadow: 0 4px 0 #8a2135; }
+  </style>
 </head>
 <body>
   <div id="game-container">
     <canvas id="gameCanvas"></canvas>
     <div id="ui">
       <div id="level-display">লেভেল ১</div>
-      <div id="message"></div>
       <button id="restartBtn">রিস্টার্ট</button>
     </div>
+    <div id="message"></div>
     <div id="controls">
-      <button id="leftBtn">◀</button>
+      <div style="display:flex; gap:12px;">
+        <button id="leftBtn">◀</button>
+        <button id="rightBtn">▶</button>
+      </div>
       <button id="jumpBtn">▲</button>
-      <button id="rightBtn">▶</button>
     </div>
   </div>
-  <script src="game.js"></script>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const levelDisplay = document.getElementById('level-display');
+    const messageEl = document.getElementById('message');
+
+    let W = 360, H = 600;
+    function resize() {
+      W = canvas.width = canvas.clientWidth || window.innerWidth;
+      H = canvas.height = canvas.clientHeight || (window.innerHeight - 120);
+      levelDisplay.textContent = 'লেভেল ' + (currentLevel + 1);
+    }
+    window.addEventListener('resize', resize);
+
+    // ---------- ইনপুট ----------
+    const keys = { left: false, right: false, jump: false };
+    function bindBtn(id, key) {
+      const btn = document.getElementById(id);
+      btn.addEventListener('touchstart', e => { e.preventDefault(); keys[key] = true; }, { passive: false });
+      btn.addEventListener('touchend', e => { e.preventDefault(); keys[key] = false; }, { passive: false });
+      btn.addEventListener('touchcancel', e => { e.preventDefault(); keys[key] = false; });
+      btn.addEventListener('mousedown', () => keys[key] = true);
+      btn.addEventListener('mouseup', () => keys[key] = false);
+      btn.addEventListener('mouseleave', () => keys[key] = false);
+    }
+    bindBtn('leftBtn', 'left');
+    bindBtn('rightBtn', 'right');
+    bindBtn('jumpBtn', 'jump');
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = true;
+      if (e.key === 'ArrowRight' || e.key === 'd') keys.right = true;
+      if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'w') keys.jump = true;
+    });
+    window.addEventListener('keyup', e => {
+      if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = false;
+      if (e.key === 'ArrowRight' || e.key === 'd') keys.right = false;
+      if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'w') keys.jump = false;
+    });
+
+    // ---------- গেম ভেরিয়েবল ----------
+    const player = { x: 50, y: 0, w: 26, h: 26, vx: 0, vy: 0, speed: 3.8, jumpPower: -10.5, grounded: false, alive: true };
+    let currentLevel = 0;
+    let missiles = [];
+    let platforms = [];
+    let traps = [];
+    let goal = { x: 0, y: 0, w: 42, h: 64 };
+    let gravity = 0.55;
+    let frame = 0;
+
+    // ---------- কঠিন ট্রলি লেভেল ----------
+    function loadLevel(idx) {
+      player.x = 40; player.y = H - 150; player.vx = 0; player.vy = 0; player.alive = true; player.grounded = false;
+      missiles = []; platforms = []; traps = [];
+      messageEl.textContent = '';
+      frame = 0;
+
+      if (idx === 0) {
+        // লেভেল ১: দেখতে সহজ, কিন্তু মাঝপথে মিসাইল
+        platforms = [
+          { x: 0, y: H - 60, w: W * 0.55, h: 60 },
+          { x: W * 0.7, y: H - 160, w: W * 0.3, h: 20 }
+        ];
+        goal = { x: W - 70, y: H - 220, w: 42, h: 60 };
+        traps = [
+          { x: W * 0.35, y: 60, triggerX: W * 0.15, fired: false },
+          { x: W * 0.8, y: 40, triggerX: W * 0.5, fired: false }
+        ];
+      } else if (idx === 1) {
+        // লেভেল ২: মেঝে ধসে যায় + দুদিক থেকে মিসাইল
+        platforms = [
+          { x: 0, y: H - 60, w: W * 0.35, h: 60, falling: true, triggered: false },
+          { x: W * 0.45, y: H - 60, w: W * 0.55, h: 60 },
+          { x: W * 0.42, y: H - 210, w: 85, h: 18 }
+        ];
+        goal = { x: W - 70, y: H - 130, w: 42, h: 60 };
+        traps = [
+          { x: 40, y: 60, triggerX: 70, fired: false },
+          { x: W - 40, y: 60, triggerX: W * 0.4, fired: false },
+          { x: W * 0.5, y: 30, triggerX: W * 0.25, fired: false }
+        ];
+      } else {
+        // লেভেল ৩: চূড়ান্ত ফাঁদ
+        platforms = [
+          { x: 0, y: H - 60, w: W * 0.28, h: 60 },
+          { x: W * 0.38, y: H - 180, w: 75, h: 18 },
+          { x: W * 0.6, y: H - 60, w: W * 0.4, h: 60, falling: true, triggered: false },
+          { x: W * 0.78, y: H - 260, w: 65, h: 18 }
+        ];
+        goal = { x: W - 55, y: H - 120, w: 42, h: 60 };
+        traps = [
+          { x: 50, y: 50, triggerX: 60, fired: false },
+          { x: W - 50, y: 50, triggerX: W * 0.35, fired: false },
+          { x: W * 0.5, y: 30, triggerX: W * 0.2, fired: false },
+          { x: W * 0.2, y: H - 300, triggerX: W * 0.55, fired: false }
+        ];
+      }
+    }
+
+    // ---------- ফলোয়িং মিসাইল ----------
+    class HomingMissile {
+      constructor(x, y) {
+        this.x = x; this.y = y;
+        this.speed = 3.4;
+        this.turnSpeed = 0.075;
+        this.angle = Math.PI / 2;
+        this.radius = 8;
+        this.exploded = false;
+        this.explosionTimer = 0;
+      }
+      update() {
+        if (this.exploded) { this.explosionTimer++; return; }
+        if (!player.alive) return;
+
+        const px = player.x + player.w / 2;
+        const py = player.y + player.h / 2;
+        const targetAngle = Math.atan2(py - this.y, px - this.x);
+        let diff = targetAngle - this.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        if (Math.abs(diff) < this.turnSpeed) this.angle = targetAngle;
+        else this.angle += Math.sign(diff) * this.turnSpeed;
+
+        this.x += Math.cos(this.angle) * this.speed;
+        this.y += Math.sin(this.angle) * this.speed;
+
+        if (Math.hypot(this.x - px, this.y - py) < this.radius + 14) {
+          player.alive = false;
+          this.exploded = true;
+          messageEl.textContent = '💥 মিসাইলে মারা গেছেন!';
+        }
+      }
+      draw() {
+        if (this.exploded) {
+          if (this.explosionTimer < 18) {
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, 10 + this.explosionTimer * 2, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 165, 2, ' + (1 - this.explosionTimer / 18) + ')';
+            ctx.fill();
+          }
+          return;
+        }
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+        ctx.fillStyle = '#ff4757';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 13, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffa502';
+        ctx.beginPath();
+        ctx.moveTo(-12, -4); ctx.lineTo(-22, 0); ctx.lineTo(-12, 4);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // ---------- আপডেট ----------
+    function update() {
+      frame++;
+      for (let m of missiles) m.update();
+      missiles = missiles.filter(m => !m.exploded || m.explosionTimer < 18);
+
+      if (!player.alive) return;
+
+      if (keys.left) player.vx = -player.speed;
+      else if (keys.right) player.vx = player.speed;
+      else player.vx *= 0.75;
+
+      if (keys.jump && player.grounded) {
+        player.vy = player.jumpPower;
+        player.grounded = false;
+      }
+
+      player.vy += gravity;
+      player.x += player.vx;
+      player.y += player.vy;
+
+      if (player.x < 0) player.x = 0;
+      if (player.x + player.w > W) player.x = W - player.w;
+
+      player.grounded = false;
+      for (let p of platforms) {
+        if (player.x + player.w > p.x && player.x < p.x + p.w &&
+            player.y + player.h > p.y && player.y < p.y + p.h) {
+          if (player.vy >= 0 && player.y + player.h - player.vy <= p.y + 8) {
+            player.y = p.y - player.h;
+            player.vy = 0;
+            player.grounded = true;
+
+            if (p.falling && !p.triggered) {
+              p.triggered = true;
+              setTimeout(() => {
+                const i = platforms.indexOf(p);
+                if (i > -1) platforms.splice(i, 1);
+              }, 350);
+            }
+          }
+        }
+      }
+
+      for (let t of traps) {
+        if (!t.fired && player.x > t.triggerX) {
+          t.fired = true;
+          missiles.push(new HomingMissile(t.x, t.y));
+          if (currentLevel >= 1) {
+            setTimeout(() => {
+              if (player.alive) missiles.push(new HomingMissile(W - t.x, 50));
+            }, 500);
+          }
+        }
+      }
+
+      if (player.y > H + 80) {
+        player.alive = false;
+        messageEl.textContent = '💀 পড়ে মারা গেছেন!';
+      }
+
+      if (player.alive &&
+          player.x + player.w > goal.x && player.x < goal.x + goal.w &&
+          player.y + player.h > goal.y && player.y < goal.y + goal.h) {
+        currentLevel = (currentLevel + 1) % 3;
+        loadLevel(currentLevel);
+        levelDisplay.textContent = 'লেভেল ' + (currentLevel + 1);
+      }
+    }
+
+    // ---------- ড্র ----------
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#1a1a2e';
+      ctx.fillRect(0, 0, W, H);
+
+      // ব্যাকগ্রাউন্ড গ্রিড
+      ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+      for (let i = 0; i < W; i += 40) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, H); ctx.stroke();
+      }
+
+      for (let p of platforms) {
+        ctx.fillStyle = p.falling ? '#c0392b' : '#3498db';
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+        ctx.strokeStyle = '#0b132b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(p.x, p.y, p.w, p.h);
+      }
+
+      // গোল
+      ctx.fillStyle = '#2ecc71';
+      ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('GOAL', goal.x + goal.w / 2, goal.y + goal.h / 2);
+
+      for (let m of missiles) m.draw();
+
+      if (player.alive) {
+        ctx.fillStyle = '#f1c40f';
+        ctx.fillRect(player.x, player.y, player.w, player.h);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(player.x + 5, player.y + 7, 5, 5);
+        ctx.fillRect(player.x + 16, player.y + 7, 5, 5);
+      } else {
+        ctx.fillStyle = '#e74c3c';
+        ctx.font = '26px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('💀', player.x + player.w / 2, player.y + player.h / 2);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    document.getElementById('restartBtn').addEventListener('click', () => {
+      loadLevel(currentLevel);
+      levelDisplay.textContent = 'লেভেল ' + (currentLevel + 1);
+    });
+
+    // শুরু
+    resize();
+    loadLevel(currentLevel);
+    loop();
+  </script>
 </body>
-</html>
+  </html>
