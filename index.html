@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Level Devil Clone v4 - Hidden Traps & Homing Missiles</title>
+<title>Level Devil Clone v5 - Fair Hidden Traps & Missiles</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
   html, body {
@@ -28,9 +28,7 @@
     flex: 1 1 auto; width: 100%; position: relative; overflow: hidden;
     background: #101020; display: flex; align-items: center; justify-content: center;
   }
-  canvas {
-    width: 100%; height: 100%; display: block; object-fit: contain;
-  }
+  canvas { width: 100%; height: 100%; display: block; object-fit: contain; }
 
   #controls {
     flex: 0 0 110px;
@@ -58,7 +56,7 @@
 <body>
 
 <div id="topbar">
-  <div>Level: <span id="level">1</span>/100 | Deaths: <span id="deaths">0</span> | v4</div>
+  <div>Level: <span id="level">1</span>/100 | Deaths: <span id="deaths">0</span> | v5</div>
   <button id="btnReset">Reset Level</button>
 </div>
 
@@ -94,7 +92,7 @@ let gameOver = false;
 let levelComplete = false;
 let respawning = false;
 
-let player = { x: 40, y: GROUND_Y - 28, w: 26, h: 28, vx: 0, vy: 0, onGround: true, alive: true };
+let player = { x: 36, y: GROUND_Y - 28, w: 26, h: 28, vx: 0, vy: 0, onGround: true, alive: true };
 let platforms = [];
 let traps = [];
 let missiles = [];
@@ -143,9 +141,8 @@ bindBtn('btnJump', 'jump');
 
 document.getElementById('btnReset').addEventListener('click', () => generateLevel(level));
 
-// ================= লেভেল জেনারেটর =================
+// ================= জেনারেটর =================
 function rand(seed) {
-  // deterministic pseudo-random for level n
   let x = Math.sin(seed * 999.13 + 13.7) * 43758.5453;
   return x - Math.floor(x);
 }
@@ -160,7 +157,6 @@ function generateLevel(n) {
   missiles = [];
   explosions = [];
 
-  // প্লেয়ার বাম দিকের মাটিতে নিরাপদে জন্মাবে
   player.x = 36;
   player.y = GROUND_Y - player.h;
   player.vx = 0;
@@ -168,169 +164,175 @@ function generateLevel(n) {
   player.onGround = true;
   player.alive = true;
 
-  // বাম দিকের শুরুর মাটি (মাঝখানে গর্ত থাকবে)
-  const startGroundW = 150;
-  platforms.push({ x: 0, y: GROUND_Y, w: startGroundW, h: GROUND_H, type: 'ground', vanish: false });
+  // বাম ও ডান মাটি (মাঝে গর্ত)
+  platforms.push({ x: 0, y: GROUND_Y, w: 160, h: GROUND_H, type: 'ground', vanish: false, decoy: false });
+  platforms.push({ x: W - 180, y: GROUND_Y, w: 180, h: GROUND_H, type: 'ground', vanish: false, decoy: false });
 
-  // ডান দিকের শেষ মাটি
-  const endGroundX = W - 170;
-  platforms.push({ x: endGroundX, y: GROUND_Y, w: 170, h: GROUND_H, type: 'ground', vanish: false });
-
-  // গোল উপরে থাকবে (শুরু ও গোল এক লাইনে নয়)
-  const goalY = 170 + Math.floor(rand(n * 3.1) * 90); // 170~260
+  // গোল প্ল্যাটফর্ম (উপরে)
+  const goalY = 170 + Math.floor(rand(n * 3.1) * 80); // 170~250
   goalPlatform = {
-    x: W - 165,
-    y: goalY,
-    w: 140,
-    h: 18,
-    type: 'platform',
-    vanish: false
+    x: W - 170, y: goalY, w: 150, h: 18,
+    type: 'platform', vanish: false, decoy: false
   };
   platforms.push(goalPlatform);
 
-  goal.x = W - 115;
+  goal.x = W - 120;
   goal.y = goalY - 40;
   goal.w = 40;
   goal.h = 40;
 
-  // মাঝখানে ধাপে ধাপে প্ল্যাটফর্ম (শুরু -> গোল)
-  // y নিচ থেকে উপরে যাবে: GROUND_Y-70 থেকে goalY পর্যন্ত
-  const steps = 4;
-  const startX = startGroundW + 55;
-  const endX = goalPlatform.x - 70;
-  const startY = GROUND_Y - 70;
-  const endY = goalY + 40;
+  // ===== মূল নিরাপদ স্টেপিং প্ল্যাটফর্ম (৪টি) =====
+  // এগুলো কখনো ভাঙবে না
+  const mainPlatforms = [];
+  const startX = 200;
+  const endX = W - 235; // 565
+  const startY = GROUND_Y - 65; // 375
+  const endY = goalY + 30;
 
-  for (let i = 0; i < steps; i++) {
-    const t = (i + 1) / (steps + 1);
-    let px = startX + (endX - startX) * t + (rand(n * 17 + i * 5.3) - 0.5) * 45;
-    let py = startY + (endY - startY) * t + (rand(n * 23 + i * 7.1) - 0.5) * 35;
-    // reachable height clamp (prev platform বা ground থেকে 110px এর বেশি উপরে নয়)
-    py = Math.max(70, Math.min(GROUND_Y - 45, py));
-    const pw = 72 + Math.floor(rand(n * 31 + i * 3.7) * 38);
+  for (let i = 0; i < 4; i++) {
+    const t = i / 3;
+    let px = startX + (endX - startX) * t + (rand(n * 17 + i * 5.3) - 0.5) * 18;
+    let py = startY + (endY - startY) * t + (rand(n * 23 + i * 7.1) - 0.5) * 12;
 
-    platforms.push({
-      x: Math.max(155, Math.min(W - 240, px - pw / 2)),
+    // সবসময় লাফ দিয়ে ওঠা সম্ভব এমন উচ্চতায় রাখা
+    py = Math.max(90, Math.min(GROUND_Y - 55, py));
+    const pw = 78 + Math.floor(rand(n * 31 + i * 3.7) * 14);
+
+    const plat = {
+      x: Math.max(175, Math.min(W - 260, px)),
       y: py,
       w: pw,
       h: 16,
       type: 'platform',
-      vanish: false
-    });
+      vanish: false,
+      decoy: false,
+      main: true
+    };
+    platforms.push(plat);
+    mainPlatforms.push(plat);
   }
 
-  // নিচের ডান মাটিতেও একটি অতিরিক্ত প্ল্যাটফর্ম থাকতে পারে
-  platforms.push({
-    x: endGroundX - 95,
-    y: GROUND_Y - 78,
-    w: 78,
-    h: 16,
-    type: 'platform',
-    vanish: false
-  });
-
-  // ===== লুকানো ট্র্যাপ (আগে ১০০% অদৃশ্য) =====
-  // ১) কিছু প্ল্যাটফর্মের উপর মাইন/ভাঙা ফ্লোর
-  for (let i = 1; i < platforms.length; i++) {
-    const p = platforms[i];
-    if (p === goalPlatform) continue;
-    const chance = 0.45 + Math.min(n / 200, 0.35);
-    if (rand(n * 41 + i * 9.7) < chance) {
-      // প্ল্যাটফর্মের ভেতরে/উপরে অদৃশ্য ট্র্যাপ
-      const trapType = rand(n * 53 + i * 4.1) < 0.5 ? 'vanish_missile' : 'spike';
-      traps.push({
-        x: p.x + 8,
-        y: p.y - 8,
-        w: p.w - 16,
-        h: 14,
-        type: trapType,
-        targetPlatform: p,
-        triggered: false,
-        timer: 0
-      });
-    }
-  }
-
-  // ২) মাঝখানের গর্তের উপরে/কাছে উড়ন্ত ট্র্যাপ (অদৃশ্য ট্রিগার জোন)
-  const midTraps = 1 + Math.floor(Math.min(n / 18, 3));
-  for (let i = 0; i < midTraps; i++) {
-    const tx = 180 + rand(n * 61 + i * 11.3) * (W - 360);
-    const ty = 160 + rand(n * 67 + i * 13.9) * 200;
+  // ===== লুকানো ফাঁদ (মূল প্ল্যাটফর্ম নষ্ট করে না) =====
+  // ১) স্পাইক ট্র্যাপ (ওয়ার্নিং দিয়ে বের হয়, পরে নেমে যায়)
+  const spikeCount = n === 1 ? 1 : Math.min(1 + Math.floor(n / 15), 3);
+  for (let i = 0; i < spikeCount; i++) {
+    const p = mainPlatforms[i % mainPlatforms.length];
     traps.push({
-      x: tx,
-      y: ty,
-      w: 34,
-      h: 34,
-      type: 'missile_zone',
+      x: p.x + 12,
+      y: p.y - 6,
+      w: p.w - 24,
+      h: 10,
+      type: 'spike_trap',
       triggered: false,
       timer: 0,
-      vy: 0,
-      realX: tx,
-      realY: ty
+      extended: false,
+      retractTimer: 0
     });
   }
 
-  // ৩) গোলের ঠিক সামনে ক্লাসিক লুকানো মিসাইল ফাঁদ
-  traps.push({
-    x: goalPlatform.x - 8,
-    y: goalPlatform.y - 16,
-    w: 28,
-    h: 30,
-    type: 'missile_zone',
-    triggered: false,
-    timer: 0,
-    realX: goalPlatform.x - 8,
-    realY: goalPlatform.y - 16
-  });
-
-  // ৪) শুরুতে সামান্য এগোলেই লুকানো মিসাইল (Level 1 troll)
-  if (n === 1) {
+  // ২) মিসাইল ট্র্যাপ (ওয়ার্নিং ফ্ল্যাশের পর মিসাইল ছাড়ে)
+  const missileTrapCount = n === 1 ? 1 : Math.min(1 + Math.floor(n / 12), 3);
+  for (let i = 0; i < missileTrapCount; i++) {
+    const p = mainPlatforms[mainPlatforms.length - 1 - (i % mainPlatforms.length)];
     traps.push({
-      x: 165,
-      y: GROUND_Y - 50,
+      x: p.x + 10,
+      y: p.y - 8,
+      w: p.w - 20,
+      h: 12,
+      type: 'missile_trap',
+      triggered: false,
+      timer: 0,
+      fired: false
+    });
+  }
+
+  // ৩) গোলের সামনে অ্যামবুশ মিসাইল (গোল প্ল্যাটফর্মে ওঠার সময়)
+  if (n >= 2) {
+    traps.push({
+      x: goalPlatform.x - 15,
+      y: goalPlatform.y - 30,
       w: 30,
-      h: 50,
-      type: 'missile_zone',
+      h: 55,
+      type: 'ambush_missile',
       triggered: false,
       timer: 0,
-      realX: 165,
-      realY: GROUND_Y - 50
+      fired: false
     });
   }
 
-  // লেভেল ৫+ হলে ডান দিকের মাটিতেও স্পাইক ফাঁদ
-  if (n >= 5) {
+  // ৪) ভাঙা/ডিকয় প্ল্যাটফর্ম: মূল প্ল্যাটফর্মের ঠিক উপরে রাখা হয় যাতে ভাঙলে নিচের নিরাপদ প্ল্যাটফর্মে পড়ে
+  const decoyCount = n === 1 ? 1 : Math.min(1 + Math.floor(n / 20), 2);
+  for (let i = 0; i < decoyCount; i++) {
+    const base = mainPlatforms[i % mainPlatforms.length];
+    platforms.push({
+      x: base.x + 6,
+      y: base.y - 64,
+      w: base.w - 12,
+      h: 15,
+      type: 'platform',
+      vanish: false,
+      decoy: true,
+      decoyTriggered: false,
+      decoyTimer: 0,
+      shake: 0
+    });
+  }
+
+  // ৫) লেভেল ১-এ ডান মাটির উপরে অতিরিক্ত ছোট ডিকয় (ঐচ্ছিক)
+  if (n >= 3) {
     traps.push({
-      x: endGroundX + 20,
+      x: W - 120,
       y: GROUND_Y - 10,
       w: 50,
       h: 12,
-      type: 'spike',
+      type: 'spike_trap',
       triggered: false,
-      timer: 0
+      timer: 0,
+      extended: false,
+      retractTimer: 0
     });
   }
 }
 
-// ================= স্পাউন মিসাইল =================
-function spawnMissile(x, y, speedBonus = 0, delay = 10) {
+// ================= মিসাইল ও বিস্ফোরণ =================
+function spawnMissile(x, y, speedBonus = 0, delay = 6) {
   missiles.push({
     x, y,
-    vx: (Math.random() - 0.5) * 1.5,
-    vy: -2.2,
-    speed: 3.0 + speedBonus + Math.min(level / 45, 1.2),
+    vx: (Math.random() - 0.5) * 1.2,
+    vy: -2.0,
+    speed: 2.6 + speedBonus + Math.min(level / 55, 0.9),
     exploded: false,
     delay,
     life: 0
   });
 }
 
-function spawnExplosion(x, y, radius = 58) {
-  explosions.push({ x, y, r: 8, maxR: radius, alpha: 1, ring: 0 });
-  shake = 10;
+function spawnExplosion(x, y, radius = 44) {
+  explosions.push({ x, y, r: 6, maxR: radius, alpha: 1, ring: 0 });
+  shake = 7;
 }
 
 // ================= আপডেট =================
+function updatePlatforms() {
+  for (const p of platforms) {
+    if (!p.decoy || p.vanish) continue;
+
+    if (p.decoyTriggered) {
+      p.decoyTimer--;
+      p.shake = (p.decoyTimer % 2 === 0) ? 3 : -3;
+      if (p.decoyTimer <= 0) {
+        p.vanish = true;
+        p.shake = 0;
+        spawnExplosion(p.x + p.w / 2, p.y + p.h / 2, 32);
+        // লেভেল ২+ হলে ভাঙার সাথে হালকা মিসাইল (ঐচ্ছিক)
+        if (level >= 2 && Math.random() < 0.5) {
+          spawnMissile(p.x + p.w / 2, p.y - 8, 0, 16);
+        }
+      }
+    }
+  }
+}
+
 function updatePlayer() {
   if (!player.alive || levelComplete || gameOver) return;
 
@@ -353,37 +355,33 @@ function updatePlayer() {
   player.y += player.vy;
   player.onGround = false;
 
-  for (let i = platforms.length - 1; i >= 0; i--) {
-    const p = platforms[i];
-    if (p.vanish) continue; // ভেঙে গেছে
+  for (const p of platforms) {
+    if (p.vanish) continue;
 
-    if (p.type === 'ground') {
-      if (
-        player.x + player.w > p.x + 2 &&
-        player.x < p.x + p.w - 2 &&
-        player.y + player.h >= p.y && player.y + player.h <= p.y + p.h + 18 &&
-        player.vy >= 0
-      ) {
-        player.y = p.y - player.h;
-        player.vy = 0;
-        player.onGround = true;
-      }
-    } else {
-      if (
-        player.vy >= 0 &&
-        player.x + player.w > p.x + 3 &&
-        player.x < p.x + p.w - 3 &&
-        player.y + player.h >= p.y &&
-        player.y + player.h <= p.y + p.h + 14
-      ) {
-        player.y = p.y - player.h;
-        player.vy = 0;
-        player.onGround = true;
+    const overlapX = player.x + player.w > p.x + 2 && player.x < p.x + p.w - 2;
+    const prevBottom = player.y + player.h - player.vy;
+    const currBottom = player.y + player.h;
+
+    const landedFromAbove =
+      player.vy >= 0 &&
+      prevBottom <= p.y + 6 &&
+      currBottom >= p.y &&
+      currBottom <= p.y + p.h + 16;
+
+    if (overlapX && landedFromAbove) {
+      player.y = p.y - player.h;
+      player.vy = 0;
+      player.onGround = true;
+
+      // ডিকয় প্ল্যাটফর্মে নামলে কাঁপতে শুরু করবে
+      if (p.decoy && !p.decoyTriggered && !p.vanish) {
+        p.decoyTriggered = true;
+        p.decoyTimer = 16; // ০.২৬ সেকেন্ড সময়, এর মধ্যে লাফ দিয়ে নেমে গেলে বাঁচবেন
       }
     }
   }
 
-  // গর্তে পড়ে গেলে মৃত্যু
+  // গর্তে পড়লে মৃত্যু
   if (player.y > H + 35) {
     killPlayer();
   }
@@ -391,36 +389,87 @@ function updatePlayer() {
 
 function updateTraps() {
   for (const t of traps) {
-    if (t.triggered) {
-      t.timer++;
-      continue;
+    // স্পাইক ট্র্যাপ
+    if (t.type === 'spike_trap') {
+      if (t.extended) {
+        t.retractTimer--;
+        if (t.retractTimer <= 0) {
+          t.extended = false;
+          t.triggered = false;
+          t.timer = 0;
+        }
+        // স্পাইক বের থাকা অবস্থায় প্লেয়ার উপরে থাকলে মৃত্যু
+        if (
+          player.alive &&
+          player.x + player.w > t.x + 4 &&
+          player.x < t.x + t.w - 4 &&
+          player.y + player.h >= t.y - 22 &&
+          player.y < t.y + 12
+        ) {
+          killPlayer();
+        }
+      } else if (t.triggered) {
+        t.timer++;
+        if (t.timer >= 16) {
+          t.extended = true;
+          t.retractTimer = 85; // ১.৪ সেকেন্ড পর নেমে যাবে
+        }
+      } else if (player.alive) {
+        // ট্রিগার চেক
+        if (
+          player.x + player.w > t.x &&
+          player.x < t.x + t.w &&
+          player.y + player.h >= t.y - 6 &&
+          player.y < t.y + t.h + 8
+        ) {
+          t.triggered = true;
+          t.timer = 0;
+        }
+      }
     }
 
-    if (!player.alive) continue;
+    // মিসাইল ট্র্যাপ
+    else if (t.type === 'missile_trap') {
+      if (t.fired) continue;
 
-    // ট্র্যাপ ট্রিগার চেক
-    const hitX = player.x + player.w > t.x - 4 && player.x < t.x + t.w + 4;
-    const hitY = player.y + player.h > t.y - 4 && player.y < t.y + t.h + 8;
-
-    if (hitX && hitY) {
-      t.triggered = true;
-      t.timer = 1;
-
-      if (t.type === 'vanish_missile') {
-        // প্ল্যাটফর্ম ভেঙে যাবে + মিসাইল ছুটবে
-        if (t.targetPlatform) {
-          t.targetPlatform.vanish = true;
-          spawnExplosion(t.targetPlatform.x + t.targetPlatform.w / 2, t.targetPlatform.y, 42);
+      if (t.triggered) {
+        t.timer++;
+        if (t.timer >= 18 && !t.fired) {
+          t.fired = true;
+          spawnMissile(t.x + t.w / 2, t.y - 6, 0.2, 0);
         }
-        spawnMissile(t.x + t.w / 2, t.y - 6, 0.4, 8);
-      } else if (t.type === 'spike') {
-        // সাথে সাথে স্পাইক/বিস্ফোরণ
-        spawnExplosion(t.x + t.w / 2, t.y, 40);
-        killPlayer();
-      } else if (t.type === 'missile_zone') {
-        // লুকানো জোন থেকে ২টি দিক থেকে মিসাইল
-        spawnMissile(t.x + t.w / 2, t.y, 0.3, 14);
-        spawnMissile(t.x + t.w / 2, Math.max(20, t.y - 60), 0.2, 26);
+      } else if (player.alive) {
+        if (
+          player.x + player.w > t.x &&
+          player.x < t.x + t.w &&
+          player.y + player.h >= t.y - 6 &&
+          player.y < t.y + t.h + 8
+        ) {
+          t.triggered = true;
+          t.timer = 0;
+        }
+      }
+    }
+
+    // গোল অ্যামবুশ
+    else if (t.type === 'ambush_missile') {
+      if (t.fired) continue;
+      if (t.triggered) {
+        t.timer++;
+        if (t.timer >= 20) {
+          t.fired = true;
+          spawnMissile(t.x + t.w / 2, t.y, 0.3, 0);
+        }
+      } else if (player.alive) {
+        if (
+          player.x + player.w > t.x &&
+          player.x < t.x + t.w &&
+          player.y + player.h > t.y &&
+          player.y < t.y + t.h
+        ) {
+          t.triggered = true;
+          t.timer = 0;
+        }
       }
     }
   }
@@ -432,7 +481,7 @@ function updateMissiles() {
 
     if (m.exploded) {
       m.life++;
-      if (m.life > 16) missiles.splice(i, 1);
+      if (m.life > 14) missiles.splice(i, 1);
       continue;
     }
 
@@ -442,24 +491,24 @@ function updateMissiles() {
     }
 
     m.life++;
-    if (m.life > 420) {
-      // অনেকক্ষণ পর নিজে থেকেই ফেটে যাবে
+    // অনেকক্ষণ ধরে না ধরলে নিজে থেকেই ফেটে যাবে
+    if (m.life > 290) {
       m.exploded = true;
       m.life = 0;
-      spawnExplosion(m.x, m.y, 50);
+      spawnExplosion(m.x, m.y, 42);
       continue;
     }
 
-    // প্লেয়ারের দিকে ট্র্যাক
-    const tx = player.x + player.w / 2;
-    const ty = player.y + player.h / 2;
-    const dx = tx - m.x;
-    const dy = ty - m.y;
-    const dist = Math.hypot(dx, dy) || 1;
+    if (player.alive) {
+      const tx = player.x + player.w / 2;
+      const ty = player.y + player.h / 2;
+      const dx = tx - m.x;
+      const dy = ty - m.y;
+      const dist = Math.hypot(dx, dy) || 1;
 
-    // ট্র্যাকিং ফোর্স বাড়ানো (আগের চেয়ে কঠিন)
-    m.vx += (dx / dist) * 0.19;
-    m.vy += (dy / dist) * 0.19;
+      m.vx += (dx / dist) * 0.16;
+      m.vy += (dy / dist) * 0.16;
+    }
 
     const sp = Math.hypot(m.vx, m.vy);
     if (sp > m.speed) {
@@ -470,20 +519,20 @@ function updateMissiles() {
     m.x += m.vx;
     m.y += m.vy;
 
-    // প্লেয়ারে লাগলে সাথে সাথে বিস্ফোরণ + মৃত্যু
+    // প্লেয়ারকে লাগলে ফাটবে
     if (
       player.alive &&
-      m.x + 9 > player.x && m.x - 9 < player.x + player.w &&
-      m.y + 9 > player.y && m.y - 9 < player.y + player.h
+      m.x + 8 > player.x && m.x - 8 < player.x + player.w &&
+      m.y + 8 > player.y && m.y - 8 < player.y + player.h
     ) {
       m.exploded = true;
       m.life = 0;
-      spawnExplosion(m.x, m.y, 65);
+      spawnExplosion(m.x, m.y, 50);
       killPlayer();
       continue;
     }
 
-    // প্ল্যাটফর্ম/মাটিতে লাগলে বিস্ফোরণ
+    // প্ল্যাটফর্ম/মাটিতে লাগলে ফাটবে
     let hitWall = false;
     for (const p of platforms) {
       if (p.vanish) continue;
@@ -495,11 +544,10 @@ function updateMissiles() {
     if (hitWall) {
       m.exploded = true;
       m.life = 0;
-      spawnExplosion(m.x, m.y, 58);
-      // বিস্ফোরণের রেঞ্জে প্লেয়ার থাকলে মৃত্যু
+      spawnExplosion(m.x, m.y, 44);
       const pdx = (player.x + player.w / 2) - m.x;
       const pdy = (player.y + player.h / 2) - m.y;
-      if (player.alive && Math.hypot(pdx, pdy) < 55) {
+      if (player.alive && Math.hypot(pdx, pdy) < 38) {
         killPlayer();
       }
       continue;
@@ -514,9 +562,9 @@ function updateMissiles() {
 function updateExplosions() {
   for (let i = explosions.length - 1; i >= 0; i--) {
     const ex = explosions[i];
-    ex.r += 3.8;
-    ex.alpha -= 0.045;
-    ex.ring += 4;
+    ex.r += 3.2;
+    ex.alpha -= 0.05;
+    ex.ring += 3.5;
     if (ex.alpha <= 0) explosions.splice(i, 1);
   }
 }
@@ -527,11 +575,11 @@ function killPlayer() {
   respawning = true;
   deaths++;
   document.getElementById('deaths').textContent = deaths;
-  spawnExplosion(player.x + player.w / 2, player.y + player.h / 2, 55);
+  spawnExplosion(player.x + player.w / 2, player.y + player.h / 2, 48);
 
   setTimeout(() => {
     if (!levelComplete) generateLevel(level);
-  }, 680);
+  }, 650);
 }
 
 function checkGoal() {
@@ -548,19 +596,19 @@ function checkGoal() {
         level++;
         document.getElementById('level').textContent = level;
         generateLevel(level);
-      }, 480);
+      }, 450);
     } else {
       gameOver = true;
     }
   }
 }
 
-// ================= ড্রয়িং =================
+// ================= আঁকা =================
 function draw() {
   ctx.save();
   if (shake > 0) {
     ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
-    shake *= 0.86;
+    shake *= 0.85;
     if (shake < 0.5) shake = 0;
   }
 
@@ -579,40 +627,37 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
 
-  // গর্তের গাঢ় ছায়া
+  // গর্তের অন্ধকার
   ctx.fillStyle = '#05050c';
-  ctx.fillRect(150, GROUND_Y, W - 320, GROUND_H + 30);
+  ctx.fillRect(160, GROUND_Y, W - 340, GROUND_H + 30);
 
   // প্ল্যাটফর্ম
   for (const p of platforms) {
     if (p.vanish) continue;
-    ctx.fillStyle = p.type === 'ground' ? '#34345a' : '#48487a';
-    ctx.fillRect(p.x, p.y, p.w, p.h);
-    ctx.strokeStyle = '#8080c0';
+
+    let drawX = p.x;
+    if (p.decoy && p.decoyTriggered) {
+      drawX += p.shake;
+    }
+
+    ctx.fillStyle = p.type === 'ground' ? '#34345a' : (p.decoy ? '#5a4a6a' : '#48487a');
+    ctx.fillRect(drawX, p.y, p.w, p.h);
+
+    ctx.strokeStyle = p.decoy && p.decoyTriggered ? '#ff8888' : '#8080c0';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(p.x, p.y, p.w, p.h);
+    ctx.strokeRect(drawX, p.y, p.w, p.h);
 
     if (p.type === 'platform') {
-      // প্ল্যাটফর্মের উপরের হালকা হাইলাইট
       ctx.fillStyle = 'rgba(160,160,255,0.25)';
-      ctx.fillRect(p.x + 2, p.y + 2, p.w - 4, 3);
+      ctx.fillRect(drawX + 2, p.y + 2, p.w - 4, 3);
     }
   }
 
-  // ===== ট্র্যাপ ড্রয়িং =====
-  // ট্রিগার না হওয়া পর্যন্ত কিছুই আঁকা হবে না (১০০% অদৃশ্য)
+  // ট্র্যাপ ড্রয়িং (ট্রিগার না হলে অদৃশ্য; ট্রিগার হলে ওয়ার্নিং ও ইফেক্ট)
   for (const t of traps) {
-    if (!t.triggered) continue;
-
-    if (t.type === 'spike' || t.type === 'vanish_missile') {
-      // ওয়ার্নিং ফ্ল্যাশ ও স্পাইক
-      const flash = t.timer < 8 ? (t.timer % 2 === 0) : false;
-      if (flash) {
-        ctx.fillStyle = 'rgba(255, 60, 60, 0.35)';
-        ctx.fillRect(t.x, t.y, t.w, t.h);
-      }
-      if (t.type === 'spike') {
-        const hSpike = Math.min(t.timer * 4, 24);
+    if (t.type === 'spike_trap') {
+      if (t.extended) {
+        const hSpike = 22;
         ctx.fillStyle = '#ff3333';
         const count = Math.max(2, Math.floor(t.w / 16));
         const step = t.w / count;
@@ -624,14 +669,27 @@ function draw() {
           ctx.closePath();
           ctx.fill();
         }
+      } else if (t.triggered) {
+        // ওয়ার্নিং ফ্ল্যাশ
+        ctx.fillStyle = (t.timer % 4 < 2) ? 'rgba(255, 70, 70, 0.55)' : 'rgba(255, 150, 0, 0.25)';
+        ctx.fillRect(t.x, t.y - 2, t.w, 8);
       }
-    } else if (t.type === 'missile_zone') {
-      if (t.timer < 10) {
-        ctx.strokeStyle = 'rgba(255,80,0,0.7)';
+    } else if (t.type === 'missile_trap') {
+      if (t.triggered && !t.fired) {
+        // ওয়ার্নিং রিং
+        const r = 4 + (t.timer % 8);
+        ctx.strokeStyle = 'rgba(255, 120, 0, 0.85)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(t.x + t.w / 2, t.y + t.h / 2, 6 + t.timer * 2, 0, Math.PI * 2);
+        ctx.arc(t.x + t.w / 2, t.y + t.h / 2, r, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 80, 0, 0.4)';
+        ctx.fillRect(t.x, t.y, t.w, t.h);
+      }
+    } else if (t.type === 'ambush_missile') {
+      if (t.triggered && !t.fired) {
+        ctx.fillStyle = (t.timer % 4 < 2) ? 'rgba(255, 80, 0, 0.45)' : 'rgba(255, 200, 0, 0.2)';
+        ctx.fillRect(t.x, t.y, t.w, t.h);
       }
     }
   }
@@ -651,49 +709,38 @@ function draw() {
   // মিসাইল
   for (const m of missiles) {
     if (m.delay > 0) {
-      // লঞ্চ ওয়ার্নিং ছোট্ট ফ্ল্যাশ
       if (m.delay % 4 < 2) {
         ctx.fillStyle = '#ffaa00';
         ctx.beginPath();
-        ctx.arc(m.x, m.y, 5, 0, Math.PI * 2);
+        ctx.arc(m.x, m.y, 4, 0, Math.PI * 2);
         ctx.fill();
       }
       continue;
     }
 
     if (m.exploded) {
-      const r = 10 + m.life * 2.6;
+      const r = 8 + m.life * 2.5;
       ctx.beginPath();
       ctx.arc(m.x, m.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, ${Math.max(0, 180 - m.life * 10)}, 20, ${Math.max(0, 1 - m.life / 16)})`;
+      ctx.fillStyle = `rgba(255, ${Math.max(0, 180 - m.life * 12)}, 20, ${Math.max(0, 1 - m.life / 14)})`;
       ctx.fill();
       continue;
     }
 
-    // টেইল ফ্লেম
+    // টেইল
     ctx.beginPath();
-    ctx.arc(m.x - m.vx * 2.6, m.y - m.vy * 2.6, 6, 0, Math.PI * 2);
+    ctx.arc(m.x - m.vx * 2.5, m.y - m.vy * 2.5, 5.5, 0, Math.PI * 2);
     ctx.fillStyle = '#ff9900';
     ctx.fill();
-    ctx.beginPath();
-    ctx.arc(m.x - m.vx * 4.2, m.y - m.vy * 4.2, 4, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffee55';
-    ctx.fill();
 
-    // মিসাইল বডি
+    // বডি
     ctx.beginPath();
-    ctx.arc(m.x, m.y, 8.5, 0, Math.PI * 2);
+    ctx.arc(m.x, m.y, 8, 0, Math.PI * 2);
     ctx.fillStyle = '#ff2222';
     ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
-
-    // মিসাইলের চোখ/হেড
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.arc(m.x + m.vx * 0.8, m.y + m.vy * 0.8, 3, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   // বিস্ফোরণ
@@ -704,15 +751,15 @@ function draw() {
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(ex.x, ex.y, ex.r * 0.6, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 240, 120, ${Math.max(0, ex.alpha * 0.9)})`;
+    ctx.arc(ex.x, ex.y, ex.r * 0.55, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 240, 120, ${Math.max(0, ex.alpha * 0.85)})`;
     ctx.fill();
 
     if (ex.alpha > 0.25) {
       ctx.beginPath();
       ctx.arc(ex.x, ex.y, ex.ring, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255, 80, 0, ${Math.max(0, ex.alpha * 0.8)})`;
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = `rgba(255, 90, 0, ${Math.max(0, ex.alpha * 0.8)})`;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
     }
   }
@@ -725,7 +772,6 @@ function draw() {
     ctx.lineWidth = 2;
     ctx.strokeRect(player.x, player.y, player.w, player.h);
 
-    // চোখ
     ctx.fillStyle = '#fff';
     ctx.fillRect(player.x + 5, player.y + 7, 6, 6);
     ctx.fillRect(player.x + 15, player.y + 7, 6, 6);
@@ -737,13 +783,11 @@ function draw() {
     ctx.fillRect(player.x, player.y, player.w, player.h);
   }
 
-  // লেভেল ক্লিয়ার ফ্ল্যাশ
   if (levelComplete) {
-    ctx.fillStyle = 'rgba(0, 255, 130, 0.18)';
+    ctx.fillStyle = 'rgba(0, 255, 130, 0.16)';
     ctx.fillRect(0, 0, W, H);
   }
 
-  // সব শেষ
   if (gameOver) {
     ctx.fillStyle = 'rgba(0,0,0,0.78)';
     ctx.fillRect(0, 0, W, H);
@@ -764,6 +808,7 @@ function draw() {
 function loop() {
   frame++;
   if (!gameOver) {
+    updatePlatforms();
     updatePlayer();
     updateTraps();
     updateMissiles();
